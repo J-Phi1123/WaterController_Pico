@@ -2,9 +2,16 @@
 # Imports
 from machine import Pin
 from max6675 import MAX6675
+from mcp23017 import mcp23017
 from utime import sleep
 import json
 from umodbus.serial import ModbusRTU
+
+i2c = I2C(1, scl=Pin(5), sda=Pin(4))  # Adjust pins as needed
+mcp = mcp23017(i2c, 0x20)  # MCP
+
+mcp.pin_mode(0, mcp23017.OUTPUT)
+mcp.pin_mode(9, mcp23017.OUTPUT)
 
 # Hardware setup
 so = Pin(16, Pin.IN)
@@ -83,17 +90,31 @@ def setup_mux():
     S3.low()
     EN.low()
 
-def read_temperatures():
-    S1.low()
-    sleep(1)
-    print(f"1: {thermo.read():.2f}")
-    S0.high()
-    sleep(1)
-    print(f"2: {thermo.read():.2f}")
-    S1.high()
-    S0.low()
-    sleep(1)
-    print(f"3: {thermo.read():.2f}")
+def set_addr(addr, S0, S1, S2, S3):
+    # S0 = LSB, S3 = MSB
+    if addr & 0b0001: S0.high()
+    else:             S0.low()
+    if addr & 0b0010: S1.high()
+    else:             S1.low()
+    if addr & 0b0100: S2.high()
+    else:             S2.low()
+    if addr & 0b1000: S3.high()
+    else:             S3.low()
+
+def read_all_mux_channels(thermo, S0, S1, S2, S3, settle_s=1.0, do_print=True):
+    """
+    Steps through mux addresses 0..15 and reads thermo each time.
+    Returns a list of 16 readings indexed by channel number.
+    """
+    readings = []
+    for ch in range(16):
+        set_addr(ch, S0, S1, S2, S3)
+        sleep(settle_s)
+        val = thermo.read()
+        readings.append(val)
+        if do_print:
+            print(f"{ch+1}: {val:.2f}")
+    return readings
 
 def main():
     print("Setting up")
@@ -102,7 +123,7 @@ def main():
     setup_mux()
     try:
         while True:
-            read_temperatures()
+            read_all_mux_channels(thermo, S0, S1, S2, S3, settle_s=1.0)
             result = client.process()
     except KeyboardInterrupt:
         print('KeyboardInterrupt, stopping RTU client...')
