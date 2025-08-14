@@ -1,17 +1,19 @@
 
-# Imports
 from machine import I2C, Pin
 from max6675 import MAX6675
 from mcp23017 import MCP23017
 from utime import sleep
 import json
 from umodbus.serial import ModbusRTU
+import network
+import socket
 
-# Hardware setup
+# SPI Hardware setup
 so = Pin(16, Pin.IN)
 sck = Pin(18, Pin.OUT)
 cs = Pin(17, Pin.OUT)
 
+# Analog multiplexer control pins
 S0 = Pin(9, Pin.OUT)
 S1 = Pin(8, Pin.OUT)
 S2 = Pin(7, Pin.OUT)
@@ -30,8 +32,19 @@ def load_config(path="config.json"):
 config_data = load_config()
 print(config_data)
 
+# WiFi setup
+def connect_wifi(ssid, password):
+    wlan = network.WLAN(network.STA_IF)
+    wlan.active(True)
+    wlan.connect(ssid, password)
+    while not wlan.isconnected():
+        sleep(1)
+    print('Connected to WiFi:', wlan.ifconfig())
+    return wlan
+
 # MCP23017 setup if config present
 mcp_outputs = {}
+mcp = None
 if "mcp23017" in config_data:
     mcp_cfg = config_data["mcp23017"]
     i2c = I2C(0, scl=Pin(5), sda=Pin(4))  # Use valid Pico I2C1 pins
@@ -46,6 +59,38 @@ if "mcp23017" in config_data:
         elif bank == "B":
             mcp.pin_mode(pin_num + 8, mcp.OUTPUT)  # GPIOB pins are 8-15
             mcp_outputs[name] = ("B", pin_num)
+
+# Webserver setup
+def start_webserver(ip, port):
+    addr = (ip, port)
+    s = socket.socket()
+    s.bind(addr)
+    s.listen(1)
+    print('Webserver listening on', addr)
+    while True:
+        cl, addr = s.accept()
+        request = cl.recv(1024)
+        request = request.decode()
+        # Toggle output if requested
+        toggle_name = None
+        if '?toggle=' in request:
+            toggle_name = request.split('?toggle=')[-1].split(' ')[0].split('&')[0]
+            if toggle_name in mcp_outputs:
+                bank, pin = mcp_outputs[toggle_name]
+                out_pin = pin + (8 if bank == 'B' else 0)
+                current = mcp.digital_read(out_pin)
+                mcp.digital_write(out_pin, 0 if current else 1)
+        # Build response
+        response = "<html><body><h1>GPIO Status</h1>"
+        for name, (bank, pin) in mcp_outputs.items():
+            out_pin = pin + (8 if bank == 'B' else 0)
+            state = mcp.digital_read(out_pin)
+            response += f"{name}: {state} <a href='?toggle={name}'>Toggle</a><br>"
+        response += "</body></html>"
+        cl.send('HTTP/1.0 200 OK\r\nContent-type: text/html\r\n\r\n')
+        cl.send(response)
+        cl.close()
+
 
 
 # Modbus register callbacks
@@ -136,6 +181,17 @@ def main():
     client.setup_registers(registers=register_definitions)
     print("Done")
     setup_mux()
+
+    # Connect to WiFi if config present
+    if "wifi" in config_data:
+        wifi_cfg = config_data["wifi"]
+        wlan = connect_wifi(wifi_cfg["ssid"], wifi_cfg["password"])
+
+    # Start webserver if config present
+    if "webserver" in config_data:
+        web_cfg = config_data["webserver"]
+        start_webserver(web_cfg["ip"], web_cfg["port"])
+
     try:
         while True:
             read_all_mux_channels(thermo, S0, S1, S2, S3, settle_s=1.0)

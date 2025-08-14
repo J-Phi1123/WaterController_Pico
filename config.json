@@ -2,6 +2,14 @@
     "address": 10,
     "outputs": 56,
     "inputs": 8,
+    "wifi": {
+        "ssid": "stargate",
+        "password": "Mak3UpNewP455w0rd"
+    },
+    "webserver": {
+        "ip": "192.168.2.131",
+        "port": 80
+    },
     "mcp23017": {
         "address": 39,
         "outputs": [
