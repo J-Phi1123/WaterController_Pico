@@ -1,17 +1,11 @@
 
 # Imports
-from machine import Pin
+from machine import I2C, Pin
 from max6675 import MAX6675
-from mcp23017 import mcp23017
+from mcp23017 import MCP23017
 from utime import sleep
 import json
 from umodbus.serial import ModbusRTU
-
-i2c = I2C(1, scl=Pin(5), sda=Pin(4))  # Adjust pins as needed
-mcp = mcp23017(i2c, 0x20)  # MCP
-
-mcp.pin_mode(0, mcp23017.OUTPUT)
-mcp.pin_mode(9, mcp23017.OUTPUT)
 
 # Hardware setup
 so = Pin(16, Pin.IN)
@@ -32,8 +26,26 @@ def load_config(path="config.json"):
     with open(path, "r") as f:
         return json.load(f)
 
+
 config_data = load_config()
 print(config_data)
+
+# MCP23017 setup if config present
+mcp_outputs = {}
+if "mcp23017" in config_data:
+    mcp_cfg = config_data["mcp23017"]
+    i2c = I2C(0, scl=Pin(5), sda=Pin(4))  # Use valid Pico I2C1 pins
+    mcp = MCP23017(i2c, mcp_cfg["address"])
+    for out in mcp_cfg.get("outputs", []):
+        pin_num = out["pin"]
+        bank = out["bank"].upper()
+        name = out["name"]
+        if bank == "A":
+            mcp.pin_mode(pin_num, mcp.OUTPUT)
+            mcp_outputs[name] = ("A", pin_num)
+        elif bank == "B":
+            mcp.pin_mode(pin_num + 8, mcp.OUTPUT)  # GPIOB pins are 8-15
+            mcp_outputs[name] = ("B", pin_num)
 
 
 # Modbus register callbacks
@@ -107,6 +119,7 @@ def read_all_mux_channels(thermo, S0, S1, S2, S3, settle_s=1.0, do_print=True):
     Returns a list of 16 readings indexed by channel number.
     """
     readings = []
+
     for ch in range(16):
         set_addr(ch, S0, S1, S2, S3)
         sleep(settle_s)
@@ -114,6 +127,8 @@ def read_all_mux_channels(thermo, S0, S1, S2, S3, settle_s=1.0, do_print=True):
         readings.append(val)
         if do_print:
             print(f"{ch+1}: {val:.2f}")
+
+    sleep(settle_s)
     return readings
 
 def main():

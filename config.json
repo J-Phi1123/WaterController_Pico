@@ -1,5 +1,12 @@
 {
-    "address" : 10, 
-    "outputs" : 56, 
-    "inputs" : 8
-} 
+    "address": 10,
+    "outputs": 56,
+    "inputs": 8,
+    "mcp23017": {
+        "address": 39,
+        "outputs": [
+            {"name": "RED_LED", "bank": "B", "pin": 0},
+            {"name": "YELLOW_LED", "bank": "A", "pin": 0}
+        ]
+    }
+}
